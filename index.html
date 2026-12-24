@@ -137,6 +137,8 @@ select, input[type="text"], input[type="date"], input[type="search"] {
 .status.final { color: var(--good); }
 .status.provisional { color: var(--muted); }
 .racehead .avg { font-size: 12.5px; margin-top: 4px; }
+.oldnote { font-size: 12.5px; margin: 6px 0; color: var(--muted); }
+.oldnote a { color: inherit; text-decoration: underline; }
 .racehead .avg mark { background: var(--hilite); color: var(--hilite-ink); padding: 0 3px; }
 table.restab td { vertical-align: top; }
 .replaybar{text-align:center;margin:4px 0 14px}.replaybtns{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
@@ -475,7 +477,7 @@ body.drawer-open { overflow: hidden; }
         <label>Show <select id="lineFilter"><option value="all">All starts</option><option value="T">Timber only</option><option value="H">Hurdle only</option><option value="F">Flat only</option></select></label>
       </div>
     </div>
-    <div id="view" role="tabpanel"><div class="loading"><b>Loading the Form…</b><span id="loadMsg">Reading every steeplechase start in the archive.</span><p class="about">American Steeplechase Past Performances is a free, non-commercial archive of American jump racing form: NSA-sanctioned hurdle, timber and flat races and American point-to-points, back to 1966. Search any horse, rider, trainer or owner, build a field from an upcoming race card, and compare past-performance lines side by side. The Form runs in your browser: it downloads the archive once (about 3&nbsp;MB) and then every horse opens instantly. JavaScript is required.</p></div></div>
+    <div id="view" role="tabpanel"><div class="loading"><b>Loading the Form…</b><span id="loadMsg">Reading every steeplechase start in the archive.</span><p class="about">American Steeplechase Past Performances is a free, non-commercial archive of American jump racing form: NSA-sanctioned hurdle, timber and flat races and American point-to-points, back to 1938 (1962–65 still missing). Search any horse, rider, trainer or owner, build a field from an upcoming race card, and compare past-performance lines side by side. The Form runs in your browser: it downloads the archive once (about 3&nbsp;MB) and then every horse opens instantly. JavaScript is required.</p></div></div>
   </section>
 </main>
 <div id="drawerShade" hidden></div>
@@ -483,7 +485,7 @@ body.drawer-open { overflow: hidden; }
 <button type="button" id="backCard" class="btn" hidden>◀ Back to the card</button>
 
 <footer class="colophon">
-  <div class="notes">Data: American Point-to-Point and NSA steeplechase results, 1966 to date. Irish point-to-point form courtesy of <a href="https://p2p.ie/" target="_blank" rel="noopener">p2p.ie</a>; British point-to-point form courtesy of <a href="https://gbpointing.co.uk/" target="_blank" rel="noopener">GB Pointing</a>; British, Irish, French and (for horses new to our records) American track form courtesy of <a href="https://www.attheraces.com/" target="_blank" rel="noopener">At The Races</a>. <b>Win Mgn</b> is the winner's margin over the second horse, the only margin the charts record; beaten lengths for other finishers are not recorded. <b>Par±</b> compares a race's winning time with the average winning time for the same course, type and distance (three or more races needed); minus is faster.</div>
+  <div class="notes">Data: American Point-to-Point and NSA steeplechase results, 1966 to date; 1938–61 results read from race reports in <i>The Chronicle of the Horse</i> (1962–65 still missing). Irish point-to-point form courtesy of <a href="https://p2p.ie/" target="_blank" rel="noopener">p2p.ie</a>; British point-to-point form courtesy of <a href="https://gbpointing.co.uk/" target="_blank" rel="noopener">GB Pointing</a>; British, Irish, French and (for horses new to our records) American track form courtesy of <a href="https://www.attheraces.com/" target="_blank" rel="noopener">At The Races</a>. <b>Win Mgn</b> is the winner's margin over the second horse, the only margin the charts record; beaten lengths for other finishers are not recorded. <b>Par±</b> compares a race's winning time with the par for the same course, type and distance; minus is faster. Races from 2000 on use the <b>current par</b> (average since 2000, three or more races). Earlier races use the <b>historic par</b> (average 1938–1999, five or more races on the same ground).</div>
   <div class="copy">© 2026 drf-steeplechase</div>
 </footer>
 
@@ -520,7 +522,7 @@ const store = {
 const fin2num = f => /^\d+$/.test(f) ? +f : 99;
 const dInt = d => ({ y: Math.floor(d / 10000), m: Math.floor(d / 100) % 100, d: d % 100 });
 function fmtDate(n) {
-  const { y, m, d } = dInt(n); const yy = String(y).slice(2);
+  const { y, m, d } = dInt(n); const yy = y < 1966 ? ' ' + y : String(y).slice(2);
   if (!m) return String(y);
   return (d ? d : '') + MON[m - 1] + yy;
 }
@@ -696,27 +698,56 @@ async function load() {
   lowerNames = H.map(h => h[1].toLowerCase());
   const buckets = new Map();
   const put = (k, t) => (buckets.get(k) || buckets.set(k, []).get(k)).push(t);
-  R.forEach(r => { if (r[13] > 0 && r[8] > 0) { const k = parKey(r[1], r[7], r[8]); put(k, r[13]); const g = goingOf(r); if (g) put(k + '|' + g, r[13]); } });
+  // 2026-12-24 (Zach): the current par averages 2000 on; 1938-1999 is a separate historic par, kept apart for each ground
+  R.forEach(r => { if (r[13] > 0 && r[8] > 0) { const h = isHist(r), k = h ? histKey(r[1], r[7], r[8], yearOf(r)) : parKey(r[1], r[7], r[8]); put(k, r[13]); const g = goingOf(r); if (g) put(k + '|' + g, r[13]);
+    if (h) { const s = histSpan.get(k), y = yearOf(r); histSpan.set(k, s ? [Math.min(s[0], y), Math.max(s[1], y)] : [y, y]); } } });
   for (const [k, a] of buckets) par.set(k, { avg: a.reduce((x, y) => x + y, 0) / a.length, n: a.length });
 }
+const PAR_FROM = 2000, HIST_MIN = 5, histSpan = new Map();
+const yearOf = r => Math.floor(r[0] / 10000), isHist = r => yearOf(r) < PAR_FROM;
+const ground = (c, y) => D.ground && D.ground[c] && y < D.ground[c] ? 'old' : 'now';
+const histKey = (c, s, f, y) => 'hist|' + ground(c, y) + '|' + parKey(c, s, f);
 const parKey = (c, s, f) => c + '|' + s + '|' + Math.round(f * 2) / 2;
 function parFor(c, sc, f, g) {
   const k = parKey(c, sc, f), pg = g && par.get(k + '|' + g), pa = par.get(k);
   return pg && pg.n >= 3 ? pg : pa && pa.n >= 3 ? pa : null;
 }
-function parVar(r) { const p = parFor(r[1], r[7], r[8], goingOf(r)); return p && r[13] ? r[13] - p.avg : null; }
-function parSummary(c, sc, f, going) {
-  if (c == null || c < 0 || !sc || !f) return '';
-  const k = parKey(c, sc, f), bits = [];
-  for (const g of ['firm', 'good', 'soft']) {
-    const p = par.get(k + '|' + g); if (!p) continue;
-    const t = `<b>${fifths(p.avg)}</b> ${g === 'soft' ? 'yielding/soft' : g} (${p.n})`;
-    bits.push(g === going ? `<mark>${t}</mark>` : t);
-  }
-  const all = par.get(k);
-  if (!all) return `<div class="avg">Average Winning Time: no timed races at ${esc(C[c][1])} over this type and distance</div>`;
-  return `<div class="avg">Average Winning Time: ${bits.join(' · ')}${bits.length ? ' · ' : ''}all goings <b>${fifths(all.avg)}</b> (${all.n} races)</div>`;
+function histFor(c, sc, f, y, g) {
+  const k = histKey(c, sc, f, y), pg = g && par.get(k + '|' + g), pa = par.get(k);
+  return pg && pg.n >= HIST_MIN ? pg : pa && pa.n >= HIST_MIN ? pa : null;
 }
+function parVar(r) { const p = isHist(r) ? histFor(r[1], r[7], r[8], yearOf(r), goingOf(r)) : parFor(r[1], r[7], r[8], goingOf(r)); return p && r[13] ? r[13] - p.avg : null; }
+function parSummary(c, sc, f, going, year) {
+  if (c == null || c < 0 || !sc || !f) return '';
+  const k = parKey(c, sc, f), y = year || 9999, line = (key, min) => {
+    const all = par.get(key); if (!all || all.n < min) return '';
+    const bits = [];
+    for (const g of ['firm', 'good', 'soft']) {
+      const p = par.get(key + '|' + g); if (!p) continue;
+      const t = `<b>${fifths(p.avg)}</b> ${g === 'soft' ? 'yielding/soft' : g} (${p.n})`;
+      bits.push(g === going ? `<mark>${t}</mark>` : t);
+    }
+    return `${bits.join(' · ')}${bits.length ? ' · ' : ''}all goings <b>${fifths(all.avg)}</b> (${pl(all.n, 'race')})`;
+  };
+  const moved = ground(c, y) === 'old';   // a race on ground the course has since left
+  const cur = moved ? '' : line(k, 1), hk = histKey(c, sc, f, y), hist = line(hk, HIST_MIN), sp = histSpan.get(hk);
+  const out = [];
+  if (cur) out.push(`<div class="avg">Current par (2000 on): ${cur}</div>`);
+  else if (!hist) out.push(`<div class="avg">No par: ${moved ? 'too few timed races at the course’s earlier site' : 'no timed races since 2000 at ' + esc(C[c][1])} over this type and distance</div>`);
+  if (hist) out.push(`<div class="avg" title="Average winning time, 1938–1999, five or more timed races on the same ground">Historic par (1938–1999): ${hist}<span class="muted"> · our times run ${sp[0]}–${sp[1]}${moved ? ', at the earlier site' : ''}</span></div>`);
+  return out.join('');
+}
+// Where a 1938-61 result came from, and what is not certain about it
+function oldNote(ri) {
+  const o = D.old && D.old[ri]; if (!o) return '';
+  const n = [];
+  if (o[2] === 'e') n.push('date estimated from the issue'); if (o[2] === 'u') n.push('exact date unknown');
+  n.push(o[3] ? 'course worked out from the report' : 'course uncertain');
+  if (o[5]) n.push(pl(o[5], 'runner') + ' could not be read'); else if (o[4] > raceEnt[ri].length) n.push(`${o[4]} started, ${raceEnt[ri].length} read`);
+  return `<div class="oldnote">From <a href="${esc(o[1])}" target="_blank" rel="noopener"><i>The Chronicle of the Horse</i>, ${fmtFull(o[0])}</a> · ${n.join(' · ')}</div>`;
+}
+const ranOf = ri => { const o = D.old && D.old[ri]; return Math.max(raceEnt[ri].length, o ? o[4] : 0); };
+const fmtFull = n => toDate(n).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 const resolveId = id => byId.has(id) ? id : (D.redirects[id] && byId.has(D.redirects[id]) ? D.redirects[id] : null);
 
 // ---------------------------------------------------------------- record helpers
@@ -862,7 +893,7 @@ function initEntries() {
   $('#season').value = (D.cards || []).length ? 'up' : String(years[0]);
   fillRaceCards();
 }
-const dayName = d => { const t = toDate(d); return t.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' }) + ' ' + fmtDate(d); };
+const dayName = d => { if (!(Math.floor(d / 100) % 100)) return Math.floor(d / 10000) + ' (date unknown)'; const t = toDate(d); return t.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' }) + ' ' + fmtDate(d); };
 let rcGroups = [], rcOn = -1, rcSel = '';
 function fillRaceCards() {
   const season = $('#season').value;
@@ -1372,7 +1403,7 @@ function ppBlock(id, pos) {
       <td>${r[12] ? esc(r[12]) : '<span class="muted">—</span>'}</td>
       <td class="n">${pv == null ? '' : sgn(pv)}</td>
       <td title="${esc(V[r[4]])}${V[r[5]] ? ' · ' + esc(V[r[5]]) : ''}">${hl(m.kind, cls)}</td>
-      <td class="n">${raceEnt[s[0]].length}</td>
+      <td class="n">${ranOf(s[0])}</td>
       <td>${finCell(s, r)}</td>
       <td class="n">${r[14] ? `<span title="${esc(marginWord(r[14]))}">${esc(r[14])}</span>` : ''}</td>
       <td title="${esc(riderFull(V[s[3]]))}">${s[3] ? `<button type="button" class="hlink pl" data-person="${s[3]}" data-role="r">${esc(riderShort(V[s[3]]))}</button>` : ''}${amat}</td>
@@ -1557,7 +1588,7 @@ function renderResults(ri) {
   if (yt.length) player += `<div class="replaybar"><div class="replaybtns">${yt.map((y, k) => btn(`https://www.youtube.com/watch?v=${encodeURIComponent(y[0])}`, 'Watch the Race Replay' + (yt.length > 1 ? ` <small>${esc(y[1] || 'Video ' + (k + 1))}</small>` : ''))).join('')}</div>
     <div class="replaynote">The whole day of racing is on one film; this race is one of several on it.<br>From the <a href="https://www.youtube.com/@TGSF-Archives" target="_blank" rel="noopener">Temple Gwathmey Steeplechase Foundation archive</a> on YouTube.</div></div>`;
   const anyCmt = raceEnt[ri].some(e => { const st = H[e[0]][10].find(x => x[0] === ri); return st && V[st[8]]; });
-  return `${player}<div class="sheet"><div class="pad"><div class="resinfo"><span>Going <b>${esc(goingWord(r[11]) || '—')}</b></span><span>Time <b>${esc(r[12] || '—')}</b></span><span>Won by <b>${esc(marginWord(r[14]) || '—')}</b></span><span>${raceEnt[ri].length} ran</span>${r[16] ? `<span>Purse <b>${money(r[16])}</b></span>` : ''}</div>
+  return `${player}<div class="sheet"><div class="pad"><div class="resinfo"><span>Going <b>${esc(goingWord(r[11]) || '—')}</b></span><span>Time <b>${esc(r[12] || '—')}</b></span><span>Won by <b>${esc(marginWord(r[14]) || '—')}</b></span><span>${ranOf(ri)} ran</span>${r[16] ? `<span>Purse <b>${money(r[16])}</b></span>` : ''}</div>
     <table class="pplines restab${anyCmt ? '' : ' nocmt'}"><thead><tr><th>Fin</th><th class="l">Horse</th><th class="n" title="Weight carried, lbs">Wt</th><th class="d-only">Rider</th><th class="d-only">Trainer</th><th class="d-only">Owner</th><th class="n d-only">Earned</th><th class="d-only">Comment</th></tr></thead>
     <tbody>${rows}</tbody></table></div>
     <div class="legend"><span>Click a horse to open his past performances through today; click again to close</span><span>(A) amateur rider</span></div></div>`;
@@ -1762,7 +1793,7 @@ function render() {
       <div class="t">${esc(x.c.meet)} · ${fmtDate(x.c.date)} · Race ${x.r.no}${x.r.div ? ' div ' + x.r.div : ''}${x.r.post ? ' · ' + esc(x.r.post) : ''}</div>
       <div class="c">${[x.r.name, x.r.type && x.r.type !== x.r.name ? x.r.type : '', x.r.purse ? money(x.r.purse) : '', [x.r.f ? furl(x.r.f) : x.r.dist, x.r.surface].filter(Boolean).join(' ')].filter(Boolean).map(esc).join(' · ')}</div>
       ${x.r.conditions ? `<div class="cond">${esc(x.r.conditions)}</div>` : ''}
-      ${parSummary(x.c.course, x.r.sc, x.r.f, x.r.hist != null ? goingOf(R[x.r.hist]) : '')}
+      ${parSummary(x.c.course, x.r.sc, x.r.f, x.r.hist != null ? goingOf(R[x.r.hist]) : '', x.r.hist != null ? yearOf(R[x.r.hist]) : 0)}${x.r.hist != null ? oldNote(x.r.hist) : ''}
 </div>
       <div class="par">${x.r.hist != null ? `<span class="status final">Result</span>${firstReplay(x.r.hist) ? ` <a class="hdrreplay" href="${esc(firstReplay(x.r.hist))}" target="_blank" rel="noopener">▶ Replay</a>` : ''}` : `<span class="status ${x.c.status}">${x.c.status === 'final' ? 'Final' : 'Provisional'} entries</span><br>${esc(srcName(x.c.source))} overnight · fetched ${esc(x.c.fetched || '')}`}<br><button type="button" class="copylink" data-copy="${esc(raceLinkKey(x))}">Copy link</button></div></div>` : '';
   const v = $('#view');
@@ -1965,8 +1996,8 @@ function drawerRace(ri) {
   }).join('');
   const head = `${fmtDate(r[0])} · ${esc(C[r[1]][1])} · Race ${r[2] || '?'}`;
   const body = `<div class="sheet"><div class="pad">
-    <div class="resinfo"><span><b>${esc(raceTitle(r) || '')}</b></span><span>${esc(KIND[r[6]] || '')} ${esc(V[r[9]] || '')}</span><span>Going <b>${esc(goingWord(r[11]) || '—')}</b></span><span>Time <b>${esc(r[12] || '—')}</b></span><span>Won by <b>${esc(marginWord(r[14]) || '—')}</b></span><span>${raceEnt[ri].length} ran</span>${r[16] ? `<span>Purse <b>${money(r[16])}</b></span>` : ''}</div>
-    <div class="dacts">${rp ? `<a class="replaybtn" href="${esc(rp)}" target="_blank" rel="noopener"><span class="play">▶</span>Watch the Race Replay</a>` : ''}<button class="btn small" data-racemain="${ri}">Open this race as the card</button></div>
+    <div class="resinfo"><span><b>${esc(raceTitle(r) || '')}</b></span><span>${esc(KIND[r[6]] || '')} ${esc(V[r[9]] || '')}</span><span>Going <b>${esc(goingWord(r[11]) || '—')}</b></span><span>Time <b>${esc(r[12] || '—')}</b></span><span>Won by <b>${esc(marginWord(r[14]) || '—')}</b></span><span>${ranOf(ri)} ran</span>${r[16] ? `<span>Purse <b>${money(r[16])}</b></span>` : ''}</div>
+    ${oldNote(ri)}<div class="dacts">${rp ? `<a class="replaybtn" href="${esc(rp)}" target="_blank" rel="noopener"><span class="play">▶</span>Watch the Race Replay</a>` : ''}<button class="btn small" data-racemain="${ri}">Open this race as the card</button></div>
     <table class="pplines restab"><thead><tr><th>Fin</th><th class="l">Horse</th><th class="n">Wt</th><th>Rider</th><th>Trainer</th><th class="n">Earned</th><th>Comment</th></tr></thead><tbody>${rows}</tbody></table>
     <div class="legend"><span>Click a horse for his past performances</span><span>(A) amateur rider</span></div></div></div>`;
   return { head, body, key: lookHash({ t: 'prace', ri }) };
