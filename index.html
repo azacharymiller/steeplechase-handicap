@@ -606,38 +606,89 @@ const clip = (t, n) => !t ? '' : t.length <= n ? t : t.slice(0, n).replace(/\s+\
 const sgn = x => (x > 0 ? '+' : x < 0 ? '−' : '±') + Math.abs(x).toFixed(1);
 
 // ---------------------------------------------------------------- load
-async function load() {
-  // 2026-12-24: progress, plus a stall watchdog, so a slow or blocked download never leaves "Loading" up forever.
-  const ac = new AbortController(); let lastByte = Date.now();
-  const wd = setInterval(() => { if (Date.now() - lastByte > 30000) ac.abort(); }, 2000);
-  const msg = t => { const m = document.getElementById('loadMsg'); if (m) m.textContent = t; };
-  let buf;
+// ---------------------------------------------------------------- archive download (2026-12-24)
+// Gemini reported "HTTP 499 ... The Form could not load" and a monolithic, brittle load. The archive (one 3 MB
+// file) is now fetched as four byte ranges in parallel, each retried on its own with a stall watchdog, checked
+// against data/pp.sha256 after unpacking, and kept in this browser's Cache Storage keyed by that checksum:
+// a repeat visit opens with no download, and if the network fails the last saved copy is shown.
+const ARCHIVE = 'data/pp.json.gz', ARCHIVE_CACHE = 'spp-archive-v1';
+const loadMsg = t => { const m = document.getElementById('loadMsg'); if (m) m.textContent = t; };
+const nap = ms => new Promise(r => setTimeout(r, ms));
+async function archiveCache(op, ver, bytes) {
   try {
-    let res = await fetch('data/pp.json.gz', { signal: ac.signal }).catch(e => { if (ac.signal.aborted) throw e; return null; });
-    if (!res || !res.ok) res = await fetch('data/pp.json', { signal: ac.signal });
-    if (!res.ok) throw new Error('The data file did not load (HTTP ' + res.status + ').');
-    lastByte = Date.now();
-    const total = +res.headers.get('content-length') || 0, mb = n => (n / 1048576).toFixed(1);
-    if (res.body && res.body.getReader) {
-      const rd = res.body.getReader(), parts = []; let got = 0;
-      for (;;) {
-        const { done, value } = await rd.read(); if (done) break;
-        parts.push(value); got += value.length; lastByte = Date.now();
-        msg('Downloading the archive… ' + mb(got) + (total ? ' of ' + mb(total) : '') + ' MB');
-      }
-      buf = new Uint8Array(got); let o = 0; for (const p of parts) { buf.set(p, o); o += p.length; }
-    } else buf = new Uint8Array(await res.arrayBuffer());
+    if (!('caches' in window)) return null;
+    const c = await caches.open(ARCHIVE_CACHE);
+    if (op === 'get') { const r = await c.match('archive'); return r ? { ver: r.headers.get('x-ver'), buf: new Uint8Array(await r.arrayBuffer()) } : null; }
+    if (op === 'put') await c.put('archive', new Response(bytes, { headers: { 'x-ver': ver, 'content-type': 'application/gzip' } }));
+    if (op === 'delete') await c.delete('archive');
+  } catch (e) { return null; }   // private windows and some browsers refuse storage; the page still works
+  return null;
+}
+async function fetchPart(url, from, to, tick) {
+  let lastErr;
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    const ac = new AbortController(); let last = Date.now(), got = 0;
+    const wd = setInterval(() => { if (Date.now() - last > 20000) ac.abort(); }, 2000);
+    try {
+      const res = await fetch(url, { signal: ac.signal, headers: to != null ? { Range: `bytes=${from}-${to}` } : {} });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      if (to != null && res.status !== 206) { ac.abort(); throw Object.assign(new Error('ranges not supported'), { noRanges: true }); }
+      const rd = res.body.getReader(), parts = [];
+      for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; last = Date.now(); tick(value.length); }
+      const out = new Uint8Array(got); let o = 0; for (const p of parts) { out.set(p, o); o += p.length; }
+      return out;
+    } catch (e) {
+      lastErr = e.noRanges ? e : ac.signal.aborted ? new Error('the connection stalled') : e; tick(-got);
+      if (e.noRanges) throw e;
+    } finally { clearInterval(wd); }
+    if (attempt < 4) { loadMsg('Connection interrupted, retrying…'); await nap(1200 * attempt); }
+  }
+  throw lastErr;
+}
+async function downloadArchive(ver) {
+  const url = ARCHIVE + (ver ? '?v=' + ver.slice(0, 12) : '');
+  let total = 0, done = 0;
+  try { const h = await fetch(url, { method: 'HEAD' }); total = +h.headers.get('content-length') || 0; } catch (e) {}
+  const tick = n => { done += n; if (total) loadMsg('Downloading the archive… ' + (done / 1048576).toFixed(1) + ' of ' + (total / 1048576).toFixed(1) + ' MB'); };
+  if (total > 400000) {
+    const N = 4, size = Math.ceil(total / N), ranges = [];
+    for (let i = 0; i < N; i++) ranges.push([i * size, Math.min(total, (i + 1) * size) - 1]);
+    try {
+      const parts = await Promise.all(ranges.map(([a, b]) => fetchPart(url, a, b, tick)));
+      const buf = new Uint8Array(total); let o = 0; for (const p of parts) { buf.set(p, o); o += p.length; }
+      if (o === total) return buf;
+    } catch (e) { if (!e.noRanges) throw e; }
+    done = 0;
+  }
+  return fetchPart(url, 0, null, tick);   // whole file, still retried
+}
+async function getArchive() {
+  let ver = null;
+  try { const r = await fetch('data/pp.sha256', { cache: 'no-store' }); if (r.ok) ver = (await r.text()).trim().slice(0, 64); } catch (e) {}
+  const saved = await archiveCache('get');
+  if (saved && ver && saved.ver === ver) { loadMsg('Opening the saved archive…'); return { buf: saved.buf, verify: null, stale: false }; }
+  try {
+    const buf = await downloadArchive(ver);
+    if (ver) archiveCache('put', ver, buf);
+    return { buf, verify: ver, stale: false };
   } catch (e) {
-    if (ac.signal.aborted) throw new Error('The connection stalled while downloading the archive.');
-    throw e;
-  } finally { clearInterval(wd); }
-  msg('Preparing the Form…');
+    if (saved) return { buf: saved.buf, verify: null, stale: true };
+    throw new Error('The archive did not download (' + e.message + '). Check the connection and try again.');
+  }
+}
+async function load() {
+  const { buf, verify, stale } = await getArchive();
   let text;
   if (buf[0] === 0x1f && buf[1] === 0x8b) {
     const ds = new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'));
     text = await new Response(ds).text();
   } else text = new TextDecoder().decode(buf);
+  if (verify && crypto.subtle) {   // the reassembled parts must match the published checksum, or they are refetched whole once
+    const h = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))).map(x => x.toString(16).padStart(2, '0')).join('');
+    if (h !== verify) { archiveCache('delete'); if (!load._again) { load._again = true; return load(); } throw new Error('The archive arrived damaged.'); }
+  }
   D = JSON.parse(text);
+  window.__archiveStale = !!stale;
   R = D.races; V = D.vocab; H = D.horses; C = D.courses;
   raceEnt = Array.from({ length: R.length }, () => []);
   H.forEach((h, i) => { byId.set(h[0], i); for (const s of h[10]) raceEnt[s[0]].push([i, s[1], s[2]]); });
@@ -1965,6 +2016,7 @@ window.addEventListener('popstate', e => {
   catch (e) { $('#view').innerHTML = `<div class="empty-form"><b>The Form could not load.</b><br>${esc(e.message)} </div><button class="retry" onclick="location.reload()">Try again</button>`; return; }
   const nStarts = H.reduce((a, h) => a + h[10].length, 0);
   $('#meta').innerHTML = `Results through <b>${fmtDate(R[R.length - 1][0])}</b>`;
+  if (window.__archiveStale) $('#meta').innerHTML += ' · <b>saved copy</b> (the site could not be reached)';
   initControls(); initEntries(); wire(); renderSaved();
   const fromLink = fromHash(), saved = store.get('spp.current', null);
   if (saved) { state.tab = saved.tab || 'pp'; state.nLines = saved.nLines || 10; state.lineFilter = saved.lineFilter || 'all'; state.flat = saved.flat || 'show'; state.cmpHide = saved.cmpHide || []; }
