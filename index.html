@@ -477,7 +477,7 @@ body.drawer-open { overflow: hidden; }
         <label>Show <select id="lineFilter"><option value="all">All starts</option><option value="T">Timber only</option><option value="H">Hurdle only</option><option value="F">Flat only</option></select></label>
       </div>
     </div>
-    <div id="view" role="tabpanel"><div class="loading"><b>Loading the Form…</b><span id="loadMsg">Reading every steeplechase start in the archive.</span><p class="about">American Steeplechase Past Performances is a free, non-commercial archive of American jump racing form: NSA-sanctioned hurdle, timber and flat races and American point-to-points, back to 1938 (1962–65 still missing). Search any horse, rider, trainer or owner, build a field from an upcoming race card, and compare past-performance lines side by side. The Form runs in your browser: it downloads the archive once (about 3&nbsp;MB) and then every horse opens instantly. JavaScript is required.</p></div></div>
+    <div id="view" role="tabpanel"><div class="loading"><b>Loading the Form…</b><span id="loadMsg">Reading every steeplechase start in the archive.</span><p class="about">American Steeplechase Past Performances is a free, non-commercial archive of American jump racing form: NSA-sanctioned hurdle, timber and flat races and American point-to-points, back to 1966. Search any horse, rider, trainer or owner, build a field from an upcoming race card, and compare past-performance lines side by side. The Form runs in your browser: it downloads the archive once (about 3&nbsp;MB) and then every horse opens instantly. JavaScript is required.</p></div></div>
   </section>
 </main>
 <div id="drawerShade" hidden></div>
@@ -485,7 +485,7 @@ body.drawer-open { overflow: hidden; }
 <button type="button" id="backCard" class="btn" hidden>◀ Back to the card</button>
 
 <footer class="colophon">
-  <div class="notes">Data: American Point-to-Point and NSA steeplechase results, 1966 to date; 1938–61 results read from race reports in <i>The Chronicle of the Horse</i> (1962–65 still missing). Irish point-to-point form courtesy of <a href="https://p2p.ie/" target="_blank" rel="noopener">p2p.ie</a>; British point-to-point form courtesy of <a href="https://gbpointing.co.uk/" target="_blank" rel="noopener">GB Pointing</a>; British, Irish, French and (for horses new to our records) American track form courtesy of <a href="https://www.attheraces.com/" target="_blank" rel="noopener">At The Races</a>. <b>Win Mgn</b> is the winner's margin over the second horse, the only margin the charts record; beaten lengths for other finishers are not recorded. <b>Par±</b> compares a race's winning time with the par for the same course, type and distance; minus is faster. Races from 2000 on use the <b>current par</b> (average since 2000, three or more races). Earlier races use the <b>historic par</b> (average 1938–1999, five or more races on the same ground).</div>
+  <div class="notes">Data: American Point-to-Point and NSA steeplechase results, 1966 to date. Irish point-to-point form courtesy of <a href="https://p2p.ie/" target="_blank" rel="noopener">p2p.ie</a>; British point-to-point form courtesy of <a href="https://gbpointing.co.uk/" target="_blank" rel="noopener">GB Pointing</a>; British, Irish, French and (for horses new to our records) American track form courtesy of <a href="https://www.attheraces.com/" target="_blank" rel="noopener">At The Races</a>. <b>Win Mgn</b> is the winner's margin over the second horse, the only margin the charts record; beaten lengths for other finishers are not recorded. <b>Par±</b> compares a race's winning time with the par for the same course, type and distance; minus is faster. Races from 2000 on use the <b>current par</b> (average since 2000, three or more races). Earlier races use the <b>historic par</b> (average 1966–1999, five or more races on the same ground).</div>
   <div class="copy">© 2026 drf-steeplechase</div>
 </footer>
 
@@ -734,7 +734,7 @@ function parSummary(c, sc, f, going, year) {
   const out = [];
   if (cur) out.push(`<div class="avg">Current par (2000 on): ${cur}</div>`);
   else if (!hist) out.push(`<div class="avg">No par: ${moved ? 'too few timed races at the course’s earlier site' : 'no timed races since 2000 at ' + esc(C[c][1])} over this type and distance</div>`);
-  if (hist) out.push(`<div class="avg" title="Average winning time, 1938–1999, five or more timed races on the same ground">Historic par (1938–1999): ${hist}<span class="muted"> · our times run ${sp[0]}–${sp[1]}${moved ? ', at the earlier site' : ''}</span></div>`);
+  if (hist) out.push(`<div class="avg" title="Average winning time, 1966–1999, five or more timed races on the same ground">Historic par (1966–1999): ${hist}<span class="muted"> · our times run ${sp[0]}–${sp[1]}${moved ? ', at the earlier site' : ''}</span></div>`);
   return out.join('');
 }
 // Where a 1938-61 result came from, and what is not certain about it
